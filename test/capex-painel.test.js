@@ -147,13 +147,29 @@ test("filtros da carteira aceitam só valores conhecidos", () => {
   assert.equal(filtrosCarteira({}).ordem, "recentes");
 });
 
-test("pré-projetos do CNO ficam fora da carteira padrão e têm filtro próprio", () => {
+test("pré-projetos do CNO aparecem na carteira padrão e têm filtro próprio", () => {
   const pre = { id: "pp", origem: "cno_prospeccao", status: "em_revisao", grupo_id: "g", criado_em: "2026-11-23" };
   const ativo = { ...pre, id: "pa", status: "ativo" };
-  const ids = (q) => filtrarCarteira([pre, ativo], filtrosCarteira(q)).map((p) => p.id);
-  assert.deepEqual(ids({}), ["pa"]);
+  const ids = (q) => filtrarCarteira([pre, ativo], filtrosCarteira(q)).map((p) => p.id).sort();
+  assert.deepEqual(ids({}), ["pa", "pp"]);
+  assert.deepEqual(ids({ tipo: "todos" }), ["pa", "pp"]);
   assert.deepEqual(ids({ tipo: "pre" }), ["pp"]);
-  assert.equal(ids({ tipo: "todos" }).length, 2);
+  assert.deepEqual(ids({ tipo: "projetos" }), ["pa"]);
+});
+
+test("avaliação sem decisão própria não gera linha vazia no card", () => {
+  const base = { id: "p", titulo: "Galpão", status: "ativo", grupo_id: "g", grupo: "X", criado_em: "2026-11-23" };
+  assert.doesNotMatch(paginaCarteira({ projetos: [{ ...base, avaliacao: { claude_code: { decisao: "confirmar" } } }] }), /Avaliação:/);
+  const descartado = { ...base, status: "descartado", avaliacao: { motivo: "Pente fino: duplicado de \"Y\"", pente_fino: { decisao: "duplicado" } } };
+  assert.match(paginaCarteira({ projetos: [descartado], filtros: filtrosCarteira({ status: "todos" }) }), /Pente fino: <strong>duplicado<\/strong>/);
+});
+
+test("selo do pré-projeto só diz 'não enriquecido' quando o perfil não está completo", () => {
+  const base = { id: "pp", titulo: "Galpão", origem: "cno_prospeccao", status: "em_revisao", grupo_id: "g", grupo: "X", criado_em: "2026-11-23" };
+  const html = (p) => paginaCarteira({ projetos: [p] });
+  assert.match(html(base), /não enriquecido/);
+  assert.doesNotMatch(html({ ...base, perfil_etapa: "completo" }), /não enriquecido/);
+  assert.match(html({ ...base, perfil_etapa: "completo" }), /pré-projeto do CNO/);
 });
 
 test("filtra a carteira por empresa, UF, valor, ano e situação", () => {

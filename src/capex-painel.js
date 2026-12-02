@@ -624,6 +624,14 @@ const AVALIACAO_ROTULO = { valido: "válido", invalido: "inválido", duplicado: 
 // Uma linha com o que a avaliação da carteira decidiu sobre o projeto.
 function linhaAvaliacao(av, { comDuplicado = true } = {}) {
   if (!av) return "";
+  // Avaliação sem decisão própria (só anotações de revisões em lote): mostra o
+  // pente fino, se houver, e nada além disso.
+  if (!av.decisao) {
+    const pf = av.pente_fino;
+    if (!pf) return "";
+    const desfeita = av.desfeita_em ? " · descarte desfeito" : "";
+    return `<p class="project-card__review muted">Pente fino: <strong>${esc(pf.decisao === "duplicado" ? "duplicado" : "baixa confiança")}</strong>${desfeita} — ${esc(av.motivo || pf.motivo || "")}</p>`;
+  }
   const motivo = av.motivo ? ` (${avaliacaoProjetos.MOTIVOS[av.motivo] || av.motivo})` : "";
   const duplicado = comDuplicado && av.duplicado_de ? ` de <a href="/monitoramento/projetos/${esc(av.duplicado_de.id)}">${esc(av.duplicado_de.titulo)}</a>` : "";
   const desfeita = av.desfeita_em ? " · descarte desfeito" : "";
@@ -700,19 +708,24 @@ function alertaLancamento(p) {
 }
 
 // Pré-projeto: criado de uma obra do CNO (scripts/capex-cno-prospeccao.js) e
-// ainda não enriquecido (sem notícia, fontes secundárias nem linha do tempo).
-// Deixa de ser pré-projeto quando alguém o confirma (status ativo).
+// ainda não confirmado por uma pessoa. Deixa de ser pré-projeto quando alguém
+// o confirma (status ativo). Aparece na carteira como os demais, com selo.
 const ehPreProjeto = (p) => p.origem === "cno_prospeccao" && p.status === "em_revisao";
 
 function seloPreCadastro(p) {
   if (!ehPreProjeto(p)) return "";
-  return `<p class="alerta-execucao">${badge("pré-projeto", "info")} ${badge("não enriquecido", "warning")}${ajuda("Obra de galpão industrial com mais de 5.000 m² de uma indústria privada, achada no Cadastro Nacional de Obras. Ainda não foi enriquecido: falta a notícia que confirme o projeto, as fontes secundárias e a linha do tempo. Valide e confirme, ou descarte.")}</p>`;
+  const enriquecido = p.perfil_etapa === "completo";
+  const texto = enriquecido
+    ? "Obra de galpão industrial de uma indústria privada, achada no Cadastro Nacional de Obras e enriquecida com fontes oficiais e linha do tempo, sem notícia que a confirme. Avalie a linha do tempo e confirme, ou descarte."
+    : "Obra de galpão industrial de uma indústria privada, achada no Cadastro Nacional de Obras. Ainda não foi enriquecido: falta a notícia que confirme o projeto, as fontes secundárias e a linha do tempo. Valide e confirme, ou descarte.";
+  return `<p class="alerta-execucao">${badge("pré-projeto do CNO", "info")}${enriquecido ? "" : ` ${badge("não enriquecido", "warning")}`}${ajuda(texto)}</p>`;
 }
 
+// Filtro opcional por origem; por padrão a carteira mostra todos os projetos.
 const TIPOS_PROJETO = {
-  projetos: { rotulo: "Projetos", teste: (p) => !ehPreProjeto(p) },
-  pre: { rotulo: "Pré-projetos (CNO, não enriquecidos)", teste: ehPreProjeto },
-  todos: { rotulo: "Projetos e pré-projetos", teste: () => true },
+  todos: { rotulo: "Todos os projetos", teste: () => true },
+  projetos: { rotulo: "Só projetos confirmados ou do funil", teste: (p) => !ehPreProjeto(p) },
+  pre: { rotulo: "Só pré-projetos do CNO", teste: ehPreProjeto },
 };
 
 function anoDoProjeto(p) {
@@ -740,7 +753,7 @@ function filtrosCarteira(query = {}) {
 // Aplica os filtros e a ordem. Sem situação escolhida, mostra ativos e em revisão.
 function filtrarCarteira(projetos, f) {
   const lista = projetos.filter((p) =>
-    TIPOS_PROJETO[f.tipo || "projetos"].teste(p)
+    TIPOS_PROJETO[f.tipo || "todos"].teste(p)
     && (!f.grupo || p.grupo_id === f.grupo)
     && (!f.nicho || p.nicho === f.nicho)
     && (!f.uf || p.uf === f.uf)
@@ -813,7 +826,7 @@ function paginaCarteira({ projetos, filtros = filtrosCarteira(), notice = "" }) 
     estagio: [["", "Todos"], ...Object.entries(ESTAGIO_ROTULO)],
     status: [["", "Ativos e em revisão"], ...Object.entries(STATUS_ROTULO), ["todos", "Todos"]],
     processamento: [["", "Todos"], ...Object.entries(PROCESSAMENTO).map(([k, v]) => [k, v.rotulo])],
-    tipo: [["", TIPOS_PROJETO.projetos.rotulo], ["pre", TIPOS_PROJETO.pre.rotulo], ["todos", TIPOS_PROJETO.todos.rotulo]],
+    tipo: [["", TIPOS_PROJETO.todos.rotulo], ["projetos", TIPOS_PROJETO.projetos.rotulo], ["pre", TIPOS_PROJETO.pre.rotulo]],
     valor: [["", "Qualquer valor"], ...Object.entries(FAIXAS_VALOR).map(([k, v]) => [k, v.rotulo])],
     ano: [["", "Todos"], ...unicos(projetos.map(anoDoProjeto)).sort().reverse().map((a) => [a, a])],
     ordem: Object.entries(ORDENS).map(([k, v]) => [k, v.rotulo]),
@@ -835,7 +848,7 @@ function paginaCarteira({ projetos, filtros = filtrosCarteira(), notice = "" }) 
         ${campo("ano", "Ano do anúncio")}
         ${campo("ordem", "Ordenar por")}
         <div class="source-filters__actions"><noscript><button class="button button--small" type="submit">Filtrar</button></noscript>${algumFiltro ? '<a href="/monitoramento/carteira">Limpar filtros</a>' : ""}</div>
-        <p class="source-filters__count muted">${visiveis.length} projeto(s) neste filtro${somaValor ? ` · ${esc(money(somaValor))} em valor estimado` : ""}.${preProjetos && !filtros.tipo ? ` <a href="/monitoramento/carteira?tipo=pre">${preProjetos} pré-projeto(s) do CNO, não enriquecidos</a> ficam fora desta lista.` : ""}</p>
+        <p class="source-filters__count muted">${visiveis.length} projeto(s) neste filtro${somaValor ? ` · ${esc(money(somaValor))} em valor estimado` : ""}.${preProjetos && !filtros.tipo ? ` Inclui <a href="/monitoramento/carteira?tipo=pre">${preProjetos} pré-projeto(s) do CNO</a> a confirmar.` : ""}</p>
       </form>` : "";
   let cards;
   // Os projetos vêm separados por status (ativo, em revisão, descartado), na ordem escolhida dentro de cada um.
