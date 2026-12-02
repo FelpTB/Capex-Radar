@@ -51,6 +51,7 @@ async function dadosAproveitamento() {
         group by 1, 2 order by citacoes desc`,
     ),
   ]);
+  const projetos = await dadosProjetos();
   // Os últimos 12 meses, com zero nos meses sem notícia.
   const porMes = new Map(mensal.rows.map((r) => [r.mes, r]));
   const meses = [];
@@ -60,7 +61,144 @@ async function dadosAproveitamento() {
     const mes = d.toISOString().slice(0, 7);
     meses.push(porMes.get(mes) || { mes, captadas: 0, em_projeto: 0 });
   }
-  return { ...base, meses, marcos: marcos.rows };
+  return { ...base, meses, marcos: marcos.rows, projetos };
+}
+
+/**
+ * Estatística dos projetos captados: a carteira (tudo que não foi descartado)
+ * por origem, situação, estágio, segmento, UF, valor e ano, mais as evidências
+ * que sustentam cada projeto e os descartes (com os do pente fino à parte).
+ */
+async function dadosProjetos() {
+  const { rows: [t] } = await pool.query(`
+    with p as (
+      select p.*, coalesce(p.origem, 'funil') as orig,
+             (select count(*) from capex_radar.evidencia_projeto ep join capex_radar.evidencias e on e.id = ep.evidencia_id
+               where ep.projeto_id = p.id and ep.situacao = 'aceito' and e.fonte_codigo = 'gnews_rss') as noticias,
+             (select count(*) from capex_radar.evidencia_projeto ep join capex_radar.evidencias e on e.id = ep.evidencia_id
+               where ep.projeto_id = p.id and ep.situacao = 'aceito' and e.fonte_codigo <> 'gnews_rss') as oficiais,
+             (select array_agg(distinct m->>'tipo') from jsonb_array_elements(
+                case when jsonb_typeof(p.linha_tempo->'marcos') = 'array' then p.linha_tempo->'marcos' else '[]'::jsonb end) m) as tipos,
+             jsonb_array_length(case when jsonb_typeof(p.linha_tempo->'marcos') = 'array' then p.linha_tempo->'marcos' else '[]'::jsonb end) as marcos
+        from capex_radar.projetos p)
+    select count(*) filter (where status <> 'descartado')::int as carteira,
+           count(*) filter (where status = 'ativo')::int as ativos,
+           count(*) filter (where status = 'em_revisao')::int as em_revisao,
+           count(*) filter (where status <> 'descartado' and orig <> 'cno_prospeccao')::int as funil,
+           count(*) filter (where status <> 'descartado' and orig = 'cno_prospeccao')::int as pre_cno,
+           count(*) filter (where status = 'descartado')::int as descartados,
+           count(*) filter (where status = 'descartado' and avaliacao ? 'pente_fino')::int as descartados_pente,
+           count(*) filter (where status = 'descartado' and avaliacao->'pente_fino'->>'decisao' = 'duplicado')::int as duplicados,
+           count(*) filter (where status <> 'descartado' and noticias > 0)::int as com_noticia,
+           count(*) filter (where status <> 'descartado' and oficiais > 0)::int as com_oficial,
+           count(*) filter (where status <> 'descartado' and 'licenca' = any(tipos))::int as com_licenca,
+           count(*) filter (where status <> 'descartado' and 'financiamento' = any(tipos))::int as com_financiamento,
+           count(*) filter (where status <> 'descartado' and perfil_etapa = 'completo')::int as perfil_completo,
+           coalesce(sum(noticias) filter (where status <> 'descartado'), 0)::int as noticias,
+           coalesce(sum(oficiais) filter (where status <> 'descartado'), 0)::int as oficiais,
+           coalesce(sum(marcos) filter (where status <> 'descartado'), 0)::int as marcos
+      from p`);
+  const porGrupo = (expr, { limite = 50 } = {}) => pool.query(
+    `select ${expr} as chave, count(*)::int as n, coalesce(sum(v.valor_estimado_brl), 0)::float as valor
+       from capex_radar.vw_carteira v join capex_radar.projetos p on p.id = v.id
+      where v.status <> 'descartado' group by 1 order by n desc, 1 limit ${limite}`);
+  const [estagio, nicho, uf, ano, valor] = await Promise.all([
+    porGrupo("v.estagio"),
+    porGrupo("v.nicho", { limite: 15 }),
+    porGrupo("v.uf", { limite: 15 }),
+    porGrupo("coalesce(to_char(v.data_anuncio, 'YYYY'), 'sem data')"),
+    pool.query(`
+      select case when valor_estimado_brl is null then 'sem' when valor_estimado_brl < 1e8 then 'ate100m'
+                  when valor_estimado_brl < 1e9 then 'ate1b' else 'acima1b' end as chave,
+             count(*)::int as n, coalesce(sum(valor_estimado_brl), 0)::float as valor
+        from capex_radar.vw_carteira where status <> 'descartado' group by 1`),
+  ]);
+  const rotulosNicho = require("./capex-segmentos").rotulos();
+  return {
+    totais: t,
+    estagio: estagio.rows,
+    nicho: nicho.rows.map((r) => ({ ...r, rotulo: rotulosNicho[r.chave] || r.chave || "sem segmento" })),
+    uf: uf.rows,
+    ano: ano.rows.sort((a, b) => String(a.chave).localeCompare(String(b.chave))),
+    valor: valor.rows,
+  };
+}
+
+const ESTAGIO_ROTULO = {
+  anuncio: "Anúncio", licenciamento: "Licenciamento", funding: "Financiamento", contratacao_epc: "Contratação EPC",
+  mobilizacao: "Mobilização", operacao: "Operação", desaceleracao: "Desaceleração", cancelado: "Cancelado",
+};
+const FAIXA_ROTULO = { acima1b: "R$ 1 bi ou mais", ate1b: "R$ 100 mi a 1 bi", ate100m: "Até R$ 100 mi", sem: "Sem valor informado" };
+const bi = (v) => `R$ ${(Number(v || 0) / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} bi`;
+
+// Seção "Projetos captados": números da carteira e quatro distribuições.
+function secaoProjetos(d) {
+  if (!d || !d.totais || !d.totais.carteira) return "";
+  const t = d.totais;
+  const soma = d.valor.reduce((a, r) => a + r.valor, 0);
+  const comValor = d.valor.filter((r) => r.chave !== "sem").reduce((a, r) => a + r.n, 0);
+  const dist = (linhas, rotulo, extra = () => "") => barras(linhas.map((r) => ({
+    rotulo: rotulo(r), valor: r.n, numero: `${fmt(r.n)} · ${pct(r.n, t.carteira)}`,
+    dica: `${rotulo(r)}: ${fmt(r.n)} projeto(s), ${pct(r.n, t.carteira)} da carteira${r.valor ? `, ${bi(r.valor)} em valor estimado` : ""}.${extra(r)}`,
+  })));
+  const ordemFaixa = ["acima1b", "ate1b", "ate100m", "sem"];
+  const valores = ordemFaixa.map((k) => d.valor.find((r) => r.chave === k) || { chave: k, n: 0, valor: 0 });
+  const ordemEstagio = Object.keys(ESTAGIO_ROTULO);
+  const estagios = [...d.estagio].sort((a, b) => ordemEstagio.indexOf(a.chave) - ordemEstagio.indexOf(b.chave));
+  return `
+      <h2 class="dv-section-title">Projetos captados</h2>
+      <p class="muted">A carteira inteira (tudo que não foi descartado): projetos vindos das notícias e pré-projetos do CNO, enriquecidos com as fontes oficiais.</p>
+      <section class="stats">
+        <div><strong>${fmt(t.carteira)}</strong><span>Projetos na carteira (${fmt(t.ativos)} ativos, ${fmt(t.em_revisao)} em revisão)</span></div>
+        <div><strong>${fmt(t.funil)}</strong><span>Vindos das notícias · ${fmt(t.pre_cno)} pré-projetos do CNO</span></div>
+        <div><strong>${bi(soma)}</strong><span>Em valor estimado (${fmt(comValor)} projetos com valor)</span></div>
+        <div><strong>${pct(t.com_oficial, t.carteira)}</strong><span>Com evidência oficial (${fmt(t.com_licenca)} com licença, ${fmt(t.com_financiamento)} com financiamento/incentivo na linha do tempo)</span></div>
+        <div><strong>${fmt(t.descartados)}</strong><span>Descartados (${fmt(t.descartados_pente)} no pente fino, ${fmt(t.duplicados)} duplicatas)</span></div>
+      </section>
+      <div class="dv-grid">
+        <section class="dv-card">
+          <h2>Por estágio</h2>
+          <p class="muted">Estágio atual da linha do tempo de cada projeto.</p>
+          ${dist(estagios, (r) => ESTAGIO_ROTULO[r.chave] || r.chave || "sem estágio")}
+        </section>
+        <section class="dv-card">
+          <h2>Por faixa de valor</h2>
+          <p class="muted">Valor estimado do investimento; os pré-projetos do CNO, em geral, não têm valor.</p>
+          ${dist(valores, (r) => FAIXA_ROTULO[r.chave])}
+        </section>
+        <section class="dv-card">
+          <h2>Segmentos com mais projetos</h2>
+          <p class="muted">Os ${d.nicho.length} segmentos com mais projetos.</p>
+          ${dist(d.nicho, (r) => r.rotulo)}
+        </section>
+        <section class="dv-card">
+          <h2>Estados com mais projetos</h2>
+          <p class="muted">Os ${d.uf.length} estados com mais projetos.</p>
+          ${dist(d.uf, (r) => r.chave || "sem UF")}
+        </section>
+      </div>
+      <details class="raw-records">
+        <summary><strong>Ver os números dos projetos em tabela</strong></summary>
+        <div class="table-scroll"><table class="table-compact">
+          <thead><tr><th>Medida</th><th>Valor</th></tr></thead>
+          <tbody>
+            <tr><td>Projetos na carteira</td><td>${fmt(t.carteira)}</td></tr>
+            <tr><td>Ativos / em revisão</td><td>${fmt(t.ativos)} / ${fmt(t.em_revisao)}</td></tr>
+            <tr><td>Das notícias / pré-projetos do CNO</td><td>${fmt(t.funil)} / ${fmt(t.pre_cno)}</td></tr>
+            <tr><td>Com notícia / com evidência oficial</td><td>${fmt(t.com_noticia)} / ${fmt(t.com_oficial)}</td></tr>
+            <tr><td>Com licença / com financiamento ou incentivo na linha do tempo</td><td>${fmt(t.com_licenca)} / ${fmt(t.com_financiamento)}</td></tr>
+            <tr><td>Notícias / evidências oficiais ligadas</td><td>${fmt(t.noticias)} / ${fmt(t.oficiais)}</td></tr>
+            <tr><td>Marcos nas linhas do tempo (média por projeto)</td><td>${fmt(t.marcos)} (${(t.marcos / t.carteira).toLocaleString("pt-BR", { maximumFractionDigits: 1 })})</td></tr>
+            <tr><td>Perfil completo</td><td>${fmt(t.perfil_completo)} (${pct(t.perfil_completo, t.carteira)})</td></tr>
+            <tr><td>Descartados (pente fino / duplicatas)</td><td>${fmt(t.descartados)} (${fmt(t.descartados_pente)} / ${fmt(t.duplicados)})</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Por ano do anúncio</h3>
+        <div class="table-scroll"><table class="table-compact">
+          <thead><tr><th>Ano</th><th>Projetos</th><th>Valor estimado</th></tr></thead>
+          <tbody>${d.ano.map((r) => `<tr><td>${esc(r.chave)}</td><td>${fmt(r.n)}</td><td>${r.valor ? bi(r.valor) : "—"}</td></tr>`).join("")}</tbody>
+        </table></div>
+      </details>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -135,7 +273,7 @@ function subnavHub(ativo) {
   return `<nav class="hub-tabs">${item("fontes", "/fontes/hub", "Fontes por abrangência")}${item("aproveitamento", "/fontes/hub/aproveitamento", "Aproveitamento das fontes")}${item("diagnostico", "/fontes/hub/diagnostico", "Por que não aproveita")}</nav>`;
 }
 
-function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], meses = [], marcos = [] }) {
+function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], meses = [], marcos = [], projetos = null }) {
   const captadas = funil.captadas || 0;
   const tot = secundarias.reduce((a, r) => {
     for (const k of ["total", "certeira", "provavel", "incerta", "improvavel", "muito_improvavel", "nao_avaliada", "revisados"]) a[k] = (a[k] || 0) + (r[k] || 0);
@@ -248,8 +386,9 @@ function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], mes
           <tbody>${linhasVeic}</tbody>
         </table></div>
       </details>
+      ${secaoProjetos(projetos)}
       <p class="manual-link"><a href="/fontes/hub">Hub de fontes</a> · <a href="/monitoramento/fontes">Eficiência no monitoramento</a></p>`,
   });
 }
 
-module.exports = { dadosAproveitamento, paginaAproveitamento, subnavHub };
+module.exports = { dadosAproveitamento, dadosProjetos, paginaAproveitamento, secaoProjetos, subnavHub };
