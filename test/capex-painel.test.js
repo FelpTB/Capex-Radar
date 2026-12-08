@@ -256,3 +256,15 @@ test("filtro da carteira agrupa pelo grupo econômico", () => {
   assert.match(html, /Grupo CSN<\/small>/);
   assert.doesNotMatch(html, /Grupo Bracell<\/small>/);
 });
+
+test("alerta e filtro de obra sem CNO", () => {
+  const base = { titulo: "X", grupo_id: "g", grupo: "X", status: "ativo", origem: "funil", criado_em: "2026-11-23" };
+  const semCno = { ...base, id: "a", estagio: "mobilizacao", tem_cno: false };
+  const comCno = { ...base, id: "b", estagio: "operacao", tem_cno: true };
+  const anuncio = { ...base, id: "c", estagio: "anuncio", tem_cno: false };
+  const pre = { ...base, id: "d", estagio: "mobilizacao", tem_cno: false, origem: "cno_prospeccao", status: "em_revisao" };
+  const ids = filtrarCarteira([semCno, comCno, anuncio, pre], filtrosCarteira({ processamento: "sem_cno" })).map((p) => p.id);
+  assert.deepEqual(ids, ["a"]);
+  assert.match(paginaCarteira({ projetos: [semCno] }), /obra sem CNO/);
+  assert.doesNotMatch(paginaCarteira({ projetos: [comCno, anuncio] }), /obra sem CNO/);
+});

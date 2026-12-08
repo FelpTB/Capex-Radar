@@ -616,6 +616,7 @@ const PROCESSAMENTO = {
   linha_tempo: { rotulo: "Com linha do tempo montada", teste: (p) => temLinhaDoTempo(p) },
   pendente: { rotulo: "Ainda não processados", teste: (p) => !(p.secundarias && p.linha_tempo) },
   sem_confirmacao: { rotulo: "Sem confirmação de execução", teste: (p) => semConfirmacao(p) != null },
+  sem_cno: { rotulo: "Obra sem CNO", teste: (p) => obraSemCno(p) },
 };
 
 // Linha do tempo montada com pelo menos um marco.
@@ -691,6 +692,20 @@ function semConfirmacao(p, hoje = new Date()) {
   const marcos = Array.isArray(p.linha_tempo?.marcos) ? p.linha_tempo.marcos : [];
   if (marcos.some((m) => m.tipo === "obra" || m.tipo === "operacao")) return null;
   return meses;
+}
+
+// Obra em andamento ou concluída (pela linha do tempo) sem nenhuma matrícula do
+// CNO ligada: o estágio vem só das notícias e vale conferir (Pontos de Melhora 08/12).
+const ESTAGIOS_COM_OBRA = new Set(["contratacao_epc", "mobilizacao", "operacao"]);
+
+function obraSemCno(p) {
+  return Boolean(p && p.status !== "descartado" && p.origem !== "cno_prospeccao"
+    && ESTAGIOS_COM_OBRA.has(p.estagio) && p.tem_cno === false);
+}
+
+function alertaSemCno(p) {
+  if (!obraSemCno(p)) return "";
+  return `<p class="alerta-execucao">${badge("obra sem CNO", "warning")}${ajuda("A linha do tempo diz que a obra está em andamento ou concluída, mas nenhuma matrícula do Cadastro Nacional de Obras foi ligada ao projeto. A obra pode estar em nome de outra empresa (construtora, dono do imóvel, outra empresa do grupo) ou o estágio pode ter vindo só da notícia: confira antes de confiar no estágio.")}</p>`;
 }
 
 function alertaSemConfirmacao(p) {
@@ -813,6 +828,7 @@ function cardProjeto(p) {
           ${p.pai_titulo ? `<p class="project-row__parent muted">↳ ${esc(RELACAO_ROTULO[p.relacao] || "ligado")} de <a href="/monitoramento/projetos/${p.projeto_pai_id}">${esc(p.pai_titulo)}</a></p>` : ""}
           ${p.avaliacao && p.avaliacao.decisao !== "valido" ? linhaAvaliacao(p.avaliacao) : ""}
           ${alertaSemConfirmacao(p)}
+          ${alertaSemCno(p)}
           ${seloPreCadastro(p)}
         </div>
         <div class="project-row__field"><span>Empresa</span><strong>${esc(p.grupo)}</strong>${p.grupo_economico && p.grupo_economico !== p.grupo ? `<small class="project-row__grupo muted">Grupo ${esc(p.grupo_economico)}</small>` : ""}</div>

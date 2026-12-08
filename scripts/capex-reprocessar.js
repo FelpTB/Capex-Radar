@@ -17,6 +17,7 @@
 // Uso:
 //   npm run capex:reprocessar -- dossie --saida <pasta> [--projeto <id>]
 //   npm run capex:reprocessar -- coletar [--projeto <id>] [--limite N]
+//   npm run capex:reprocessar -- coletar-cno [--projeto <id> | --ids <arquivo>]
 //   npm run capex:reprocessar -- registros --saida <pasta> [--projeto <id>]
 //   npm run capex:reprocessar -- registros-empresa --saida <pasta> [--empresa <nome>]
 //   npm run capex:reprocessar -- julgar --arquivo <atribuicoes.json> [--empresa <nome>] [--automaticos <arquivo>]
@@ -165,7 +166,10 @@ async function coletar(args) {
 async function coletarCno(args) {
   const { correlateLines } = require("../src/enrichment/correlacao");
   const { matchCno } = require("../src/enrichment/cno");
-  const projetos = await projetosAtivos(args.projeto);
+  // --ids <arquivo>: um id por linha, numa só leitura do CNO (auditoria de obras sem CNO).
+  const projetos = args.ids
+    ? (await Promise.all(fs.readFileSync(args.ids, "utf8").split(/\s+/).filter(Boolean).map((id) => projetosAtivos(id)))).flat()
+    : await projetosAtivos(args.projeto);
   for (const p of projetos) {
     p.codigo_ibge = await sec.garantirIbge(pool, p);
     Object.assign(p, await sec.identidadeDoGrupo(pool, p.grupo_id, p.grupo));

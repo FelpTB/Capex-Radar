@@ -147,10 +147,12 @@ function classifyRow(cells, columns, projectsByRoot) {
 // O especialista do CNO julga a probabilidade de cada uma.
 // ---------------------------------------------------------------------------
 
-const AMOSTRA_MAX = 30;
-const ENCOMENDA_MAX = 5;
+// 60 matrículas por projeto: com 30, grupos com muitas obras no mesmo município
+// (Samarco, Usiminas, Vale) deixavam a obra certa de fora (Pontos de Melhora 08/12).
+const AMOSTRA_MAX = 60;
+const ENCOMENDA_MAX = 10;
 const ENCOMENDA_AREA = 5000;
-const ENCOMENDA_DIAS = 400;
+const ENCOMENDA_DIAS = 540;
 
 function chaveCidade(uf, municipio) {
   return `${String(uf || "").trim().toUpperCase()}|${fold(municipio || "").replace(/[^a-z0-9]/g, "")}`;

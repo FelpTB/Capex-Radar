@@ -134,7 +134,16 @@ const dobrarMarca = (s) => String(s || "").normalize("NFD").replace(/\p{Diacriti
 
 /** Raízes de CNPJ de todas as empresas do grupo e as marcas para o CNO. */
 async function identidadeDoGrupo(db, grupoId, grupoNome) {
-  const { rows } = await db.query("select cnpj, razao_social from capex_radar.matrizes where grupo_id = $1", [grupoId]);
+  // CNPJs de todas as empresas do grupo econômico (ex.: Peugeot-Citroën e
+  // Stellantis/FCA): a obra pode estar em outra empresa do mesmo controlador.
+  const { rows } = await db.query(
+    `select m.cnpj, m.razao_social from capex_radar.matrizes m
+      where m.grupo_id = $1
+         or m.grupo_id in (select g.id from capex_radar.grupos g
+                            where g.grupo_economico_id is not null
+                              and g.grupo_economico_id = (select x.grupo_economico_id from capex_radar.grupos x where x.id = $1))`,
+    [grupoId],
+  );
   const raizes = [...new Set(rows.map((r) => String(r.cnpj).slice(0, 8)))];
   const marcas = new Set((MARCAS_EXTRAS[grupoNome] || []).map(dobrarMarca));
   // O nome do grupo inteiro vale como marca (JBS, Ambev), se não for genérico.

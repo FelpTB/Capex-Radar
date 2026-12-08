@@ -631,7 +631,9 @@ async function carteira({ incluirDescartados = false } = {}) {
   const { rows } = await pool.query(
     `select v.*, p.avaliacao, p.secundarias, p.linha_tempo, p.projeto_pai_id, p.relacao, p.perfil_etapa, p.origem,
             pai.titulo as pai_titulo,
-            coalesce(ge.id, v.grupo_id) as grupo_economico_id, coalesce(ge.nome, v.grupo) as grupo_economico
+            coalesce(ge.id, v.grupo_id) as grupo_economico_id, coalesce(ge.nome, v.grupo) as grupo_economico,
+            exists (select 1 from capex_radar.evidencia_projeto ep join capex_radar.evidencias e on e.id = ep.evidencia_id
+                     where ep.projeto_id = p.id and ep.situacao = 'aceito' and e.fonte_codigo like '%CNO%') as tem_cno
        from capex_radar.vw_carteira v
        join capex_radar.projetos p on p.id = v.id
        join capex_radar.grupos g on g.id = p.grupo_id
