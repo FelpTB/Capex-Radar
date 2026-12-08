@@ -59,6 +59,42 @@ function columnIndex(header) {
     qualificacao: at(/qualificacao do responsavel/),
     cnoVinculado: at(/cno vinculado/),
     dataSituacao: at(/data da situacao/),
+    // Dados cadastrais completos da obra (Pontos de Melhora 08/12, item 4).
+    dataRegistro: at(/^data de registro$/),
+    inicioResponsabilidade: at(/data de inicio da responsabilidade/),
+    pais: at(/nome do pais/),
+    cep: at(/^cep$/),
+    codigoMunicipio: at(/codigo do municipio/),
+    tipoLogradouro: at(/tipo de logradouro/),
+    logradouro: at(/^logradouro$/),
+    numero: at(/numero do logradouro/),
+    bairro: at(/^bairro$/),
+    complemento: at(/^complemento$/),
+    caixaPostal: at(/caixa postal/),
+    unidadeMedida: at(/unidade de medida/),
+    codigoLocalizacao: at(/codigo de localizacao/),
+  };
+}
+
+/** Endereço, datas de registro e de responsabilidade e demais campos cadastrais da linha do cno.csv. */
+function dadosCadastrais(cells, columns) {
+  const c = (i) => (i == null ? null : cell(cells, i));
+  return {
+    data_registro: c(columns.dataRegistro),
+    inicio_responsabilidade: c(columns.inicioResponsabilidade),
+    endereco: {
+      tipo_logradouro: c(columns.tipoLogradouro),
+      logradouro: c(columns.logradouro),
+      numero: c(columns.numero),
+      complemento: c(columns.complemento),
+      bairro: c(columns.bairro),
+      cep: c(columns.cep),
+      caixa_postal: c(columns.caixaPostal),
+      codigo_municipio: c(columns.codigoMunicipio),
+    },
+    pais: c(columns.pais),
+    unidade_medida: c(columns.unidadeMedida),
+    codigo_localizacao: c(columns.codigoLocalizacao),
   };
 }
 
@@ -105,6 +141,7 @@ function classifyRow(cells, columns, projectsByRoot) {
     papel: papelDe(cells[columns.qualificacao]),
     cno_vinculado: cell(cells, columns.cnoVinculado),
     data_situacao: cell(cells, columns.dataSituacao),
+    ...dadosCadastrais(cells, columns),
   };
   for (const project of projects) {
     const hit = project.hits;
@@ -178,6 +215,7 @@ function linhaDoCno(cells, columns, ni) {
     papel: papelDe(cells[columns.qualificacao]),
     cno_vinculado: cell(cells, columns.cnoVinculado),
     data_situacao: cell(cells, columns.dataSituacao),
+    ...dadosCadastrais(cells, columns),
   };
 }
 
@@ -400,6 +438,99 @@ function attachVinculos(wanted, csvPath) {
   });
 }
 
+// Resumo de uma obra ligada pela matrícula "CNO vinculado" (obra-mãe ou filha).
+function resumoObra(cells, columns, relacao) {
+  return {
+    relacao,
+    cno: cell(cells, columns.cno),
+    nome: cell(cells, columns.nome),
+    empresa: cell(cells, columns.empresa),
+    ni: onlyDigits(cells[columns.ni] || "") || null,
+    papel: papelDe(cells[columns.qualificacao]),
+    municipio: cell(cells, columns.municipio),
+    uf: cell(cells, columns.uf),
+    area: cell(cells, columns.area),
+    situacao: cell(cells, columns.situacao),
+    inicio: cell(cells, columns.inicio),
+    data_situacao: cell(cells, columns.dataSituacao),
+  };
+}
+
+/**
+ * Completa as linhas com os dados cadastrais do cno.csv (endereço, CEP, data
+ * de registro, início da responsabilidade...) e com as obras ligadas pela
+ * matrícula "CNO vinculado": as filhas (obras que apontam para esta) e a mãe
+ * (a obra para a qual esta aponta). Uma leitura do cno.csv, e outra só se
+ * alguma mãe não apareceu na primeira.
+ */
+function attachCadastro(wanted, csvPath) {
+  const maes = new Map();
+  const achadas = new Set();
+  const registrarMae = (row) => {
+    const k = cnoKey(row.cno_vinculado);
+    if (!k || k === cnoKey(row.cno)) return;
+    const lista = maes.get(k) || [];
+    if (!lista.includes(row)) lista.push(row);
+    maes.set(k, lista);
+  };
+  for (const rows of wanted.values()) for (const row of rows) { row.obras_vinculadas = []; registrarMae(row); }
+  const colunas = (header) => columnIndex(header);
+  return streamCsv(csvPath, colunas, (cells, columns) => {
+    const key = cnoKey(cells[columns.cno]);
+    const proprias = wanted.get(key);
+    if (proprias) {
+      const extra = { ...dadosCadastrais(cells, columns), cno_vinculado: cell(cells, columns.cnoVinculado) };
+      for (const row of proprias) { Object.assign(row, extra); registrarMae(row); }
+    }
+    const mae = cnoKey(cells[columns.cnoVinculado]);
+    if (mae && mae !== key && wanted.has(mae)) {
+      const filha = resumoObra(cells, columns, "filha");
+      for (const row of wanted.get(mae)) row.obras_vinculadas.push(filha);
+    }
+    const filhasDaMae = maes.get(key);
+    if (filhasDaMae) {
+      achadas.add(key);
+      const resumo = resumoObra(cells, columns, "mae");
+      for (const row of filhasDaMae) if (!row.obras_vinculadas.some((o) => o.relacao === "mae" && o.cno === resumo.cno)) row.obras_vinculadas.push(resumo);
+    }
+  }).then(() => {
+    const faltam = [...maes.keys()].filter((k) => !achadas.has(k));
+    if (!faltam.length) return;
+    const alvo = new Set(faltam);
+    return streamCsv(csvPath, colunas, (cells, columns) => {
+      const key = cnoKey(cells[columns.cno]);
+      if (!alvo.has(key)) return;
+      const resumo = resumoObra(cells, columns, "mae");
+      for (const row of maes.get(key)) if (!row.obras_vinculadas.some((o) => o.relacao === "mae" && o.cno === resumo.cno)) row.obras_vinculadas.push(resumo);
+    });
+  });
+}
+
+/**
+ * Completa linhas do CNO já guardadas (evidências e registros antigos) com
+ * tudo o que os arquivos trazem: áreas, CNAEs, vínculos, dados cadastrais e
+ * obras ligadas. Mexe nos próprios objetos e devolve a lista.
+ */
+function completarLinhas(rows, dir = DIR) {
+  const wanted = new Map();
+  for (const row of rows) {
+    const key = cnoKey(row.cno);
+    if (!key) continue;
+    row.areas = [];
+    row.cnaes = [];
+    row.vinculos = [];
+    const list = wanted.get(key) || [];
+    list.push(row);
+    wanted.set(key, list);
+  }
+  if (!wanted.size) return Promise.resolve(rows);
+  return attachAreas(wanted, path.join(dir, "cno_areas.csv"))
+    .then(() => attachCnaes(wanted, path.join(dir, "cno_cnaes.csv")))
+    .then(() => attachVinculos(wanted, path.join(dir, "cno_vinculos.csv")))
+    .then(() => attachCadastro(wanted, path.join(dir, "cno.csv")))
+    .then(() => rows);
+}
+
 function readTotais(csvPath) {
   let totais = null;
   return streamCsv(csvPath, (header) => ({
@@ -427,6 +558,7 @@ function enrichHits(byId, dir) {
     return attachAreas(wanted, path.join(dir, "cno_areas.csv"))
       .then(() => attachCnaes(wanted, path.join(dir, "cno_cnaes.csv")))
       .then(() => attachVinculos(wanted, path.join(dir, "cno_vinculos.csv")))
+      .then(() => attachCadastro(wanted, path.join(dir, "cno.csv")))
       .then(() => byId);
   });
 }
@@ -516,6 +648,9 @@ module.exports = {
   attachAreas,
   attachCnaes,
   attachVinculos,
+  attachCadastro,
+  completarLinhas,
+  dadosCadastrais,
   classifyRow,
   classifyRowAmplo,
   vinculosDoGrupo,

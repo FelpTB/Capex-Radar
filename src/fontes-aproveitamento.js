@@ -52,6 +52,7 @@ async function dadosAproveitamento() {
     ),
   ]);
   const projetos = await dadosProjetos();
+  const ligados = await registrosLigados();
   // Os últimos 12 meses, com zero nos meses sem notícia.
   const porMes = new Map(mensal.rows.map((r) => [r.mes, r]));
   const meses = [];
@@ -61,7 +62,46 @@ async function dadosAproveitamento() {
     const mes = d.toISOString().slice(0, 7);
     meses.push(porMes.get(mes) || { mes, captadas: 0, em_projeto: 0 });
   }
-  return { ...base, meses, marcos: marcos.rows, projetos };
+  return { ...base, meses, marcos: marcos.rows, projetos, ligados };
+}
+
+/**
+ * Registros certeiros e prováveis de cada fonte secundária (os que vão para a
+ * linha do tempo), com o projeto, a data, a probabilidade e o motivo. Alimenta
+ * a lista que abre em cada fonte (Pontos de Melhora 08/12, item 5).
+ */
+async function registrosLigados() {
+  const { rows } = await pool.query(
+    `select r.fonte_codigo, r.classe, r.probabilidade, r.motivo, to_char(r.data_registro, 'YYYY-MM-DD') as data,
+            p.id as projeto_id, p.titulo as projeto, e.titulo as titulo, e.url
+       from capex_radar.registros_analisados r
+       join capex_radar.projetos p on p.id = r.projeto_id and p.status <> 'descartado'
+       left join capex_radar.evidencias e on e.id = r.evidencia_id
+      where r.classe in ('certeira', 'provavel')
+      order by r.fonte_codigo, r.probabilidade desc nulls last, r.data_registro desc nulls last`,
+  );
+  const porFonte = {};
+  for (const r of rows) (porFonte[r.fonte_codigo] ||= []).push(r);
+  return porFonte;
+}
+
+// Lista que abre em cada fonte secundária: os registros certeiros e prováveis.
+function listaRegistros(nome, registros = []) {
+  if (!registros.length) return "";
+  const linhas = registros.map((r) => `<tr>
+      <td>${esc(r.data || "—")}</td>
+      <td><a href="/monitoramento/projetos/${esc(r.projeto_id)}">${esc(r.projeto)}</a></td>
+      <td>${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.titulo || "registro")}</a>` : esc(r.titulo || "—")}</td>
+      <td><strong>${r.probabilidade != null ? `${r.probabilidade}%` : "—"}</strong> <span class="muted">${r.classe === "certeira" ? "certeira" : "provável"}</span></td>
+      <td>${esc(r.motivo || "")}</td>
+    </tr>`).join("");
+  return `<details class="dv-registros">
+      <summary>${esc(nomeCurto(nome))}: ${fmt(registros.length)} registro(s) certeiro(s) e provável(is)</summary>
+      <div class="table-scroll"><table class="table-compact">
+        <thead><tr><th>Data</th><th>Projeto</th><th>Registro</th><th>Probabilidade</th><th>Motivo</th></tr></thead>
+        <tbody>${linhas}</tbody>
+      </table></div>
+    </details>`;
 }
 
 /**
@@ -273,7 +313,7 @@ function subnavHub(ativo) {
   return `<nav class="hub-tabs">${item("fontes", "/fontes/hub", "Fontes por abrangência")}${item("aproveitamento", "/fontes/hub/aproveitamento", "Aproveitamento das fontes")}${item("diagnostico", "/fontes/hub/diagnostico", "Por que não aproveita")}</nav>`;
 }
 
-function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], meses = [], marcos = [], projetos = null }) {
+function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], meses = [], marcos = [], projetos = null, ligados = {} }) {
   const captadas = funil.captadas || 0;
   const tot = secundarias.reduce((a, r) => {
     for (const k of ["total", "certeira", "provavel", "incerta", "improvavel", "muito_improvavel", "nao_avaliada", "revisados"]) a[k] = (a[k] || 0) + (r[k] || 0);
@@ -365,6 +405,9 @@ function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], mes
           <p class="muted">Cada barra é o total de registros da fonte, dividido pelo destino da classe. À direita, o aproveitamento: certeira e provável sobre os avaliados.</p>
           ${legenda(DESTINOS.map(([, classe, texto]) => [classe, texto]))}
           ${secOrdenadas.length ? barrasSecundarias(secOrdenadas) : '<p class="muted">Nenhum registro analisado ainda.</p>'}
+          ${secOrdenadas.some((f) => (ligados[f.fonte_codigo] || []).length) ? `<h3 class="dv-mini-title">Registros certeiros e prováveis por fonte</h3>
+          <p class="muted">Abra uma fonte para ver os registros que entraram na linha do tempo, com o projeto, a data, a probabilidade e o motivo.</p>
+          ${secOrdenadas.map((f) => listaRegistros(f.nome || f.fonte_codigo, ligados[f.fonte_codigo])).join("")}` : ""}
         </section>
       </div>
 
@@ -391,4 +434,4 @@ function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], mes
   });
 }
 
-module.exports = { dadosAproveitamento, dadosProjetos, paginaAproveitamento, secaoProjetos, subnavHub };
+module.exports = { dadosAproveitamento, dadosProjetos, registrosLigados, listaRegistros, paginaAproveitamento, secaoProjetos, subnavHub };

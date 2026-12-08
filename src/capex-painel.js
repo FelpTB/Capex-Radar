@@ -44,7 +44,8 @@ const MOTIVOS_DESCARTE = [
   "ativo já em operação, sem obra",
 ];
 
-const SCRIPT = '<script src="/monitoramento.js" defer></script>';
+// graficos.js: dica (data-tip) dos pontos da linha do tempo no card.
+const SCRIPT = '<script src="/monitoramento.js" defer></script><script src="/graficos.js" defer></script>';
 
 const OBRA_ROTULO = {
   por_fazer: "por fazer",
@@ -808,8 +809,15 @@ function linhaDoTempoCard(p) {
   const ultimo = marcos[marcos.length - 1];
   const data = ultimo ? dataMarco(ultimo.data) : dia(p.ultima_evidencia_em);
   const origem = ultimo ? (MARCO_ROTULO[ultimo.tipo] || ultimo.tipo) : "Última evidência";
-  const pontos = (marcos.length ? marcos : [{}]).slice(-8).map((m, i, lista) =>
-    `<span class="mini-timeline__dot${i === lista.length - 1 ? " is-last" : ""}" title="${esc(m.data ? `${dataMarco(m.data)} · ${MARCO_ROTULO[m.tipo] || m.tipo}` : "")}"></span>`).join("");
+  // Ao passar o mouse (ou focar) um ponto, a dica mostra a data, o tipo, o
+  // marco e quantas evidências o sustentam (Pontos de Melhora 08/12, item 6).
+  const pontos = (marcos.length ? marcos : [{}]).slice(-8).map((m, i, lista) => {
+    const classe = `mini-timeline__dot${i === lista.length - 1 ? " is-last" : ""}`;
+    if (!m.data) return `<span class="${classe}"></span>`;
+    const n = Array.isArray(m.evidencias) ? m.evidencias.length : 0;
+    const dica = `${dataMarco(m.data)} · ${MARCO_ROTULO[m.tipo] || m.tipo || "Marco"}\n${m.marco || ""}${n ? `\n${n} evidência(s)` : ""}`;
+    return `<span class="${classe}" tabindex="0" role="note" aria-label="${esc(dica.replace(/\n/g, ". "))}" data-tip="${esc(dica)}"></span>`;
+  }).join("");
   return `
         <div class="mini-timeline">
           <div class="mini-timeline__track">${pontos}</div>

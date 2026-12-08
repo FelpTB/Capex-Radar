@@ -28,3 +28,14 @@ test("página de aproveitamento inclui os projetos e funciona sem eles", () => {
   assert.match(paginaAproveitamento({ projetos: PROJETOS }), /Projetos captados/);
   assert.doesNotMatch(paginaAproveitamento({}), /Projetos captados/);
 });
+
+test("cada fonte secundária abre a lista dos registros certeiros e prováveis", () => {
+  const ligados = { "SEC-CNO": [{ fonte_codigo: "SEC-CNO", classe: "certeira", probabilidade: 95, motivo: "Obra da planta", data: "2023-07-11", projeto_id: "p1", projeto: "Anglo — filtragem", titulo: "CNO 900157573978", url: null }] };
+  const secundarias = [{ fonte_codigo: "SEC-CNO", nome: "CNO", total: 10, certeira: 1, provavel: 0, incerta: 0, improvavel: 0, muito_improvavel: 9, nao_avaliada: 0, projetos: 1, projetos_ligados: 1 }];
+  const html = paginaAproveitamento({ secundarias, ligados });
+  assert.match(html, /<details class="dv-registros">/);
+  assert.match(html, /CNO: 1 registro\(s\) certeiro\(s\) e provável\(is\)/);
+  assert.match(html, /href="\/monitoramento\/projetos\/p1">Anglo — filtragem/);
+  assert.match(html, /95%<\/strong> <span class="muted">certeira/);
+  assert.doesNotMatch(paginaAproveitamento({ secundarias }), /dv-registros/);
+});

@@ -95,6 +95,9 @@ h2 { letter-spacing: -.5px; }
 .mini-timeline__track { display: flex; align-items: center; justify-content: space-between; position: relative; height: 12px; }
 .mini-timeline__track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: var(--line); }
 .mini-timeline__dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.mini-timeline__dot[data-tip] { cursor: help; }
+.mini-timeline__dot[data-tip]::after { content: ""; position: absolute; inset: -6px; }
+.mini-timeline__dot[data-tip]:hover, .mini-timeline__dot[data-tip]:focus-visible, .mini-timeline__dot.is-hover { outline: 2px solid var(--green); outline-offset: 2px; }
 .mini-timeline__dot.is-last { width: 12px; height: 12px; background: var(--green); }
 .mini-timeline__dot:only-child { margin-left: auto; }
 .mini-timeline__info { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
@@ -583,7 +586,7 @@ body.is-waiting { cursor: progress; }
 .dv-mini-title { margin: 6px 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .dv-col__numero { text-align: center; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .dv-axis-note { margin: 0; font-size: 12px; }
-.dv-tooltip { position: fixed; z-index: 120; max-width: 300px; padding: 6px 9px; border-radius: 6px; background: #1f2a24; color: #fff; font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+.dv-tooltip { position: fixed; z-index: 120; max-width: 300px; padding: 6px 9px; border-radius: 6px; background: #1f2a24; color: #fff; font-size: 12px; line-height: 1.4; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
 .dv-tooltip[hidden] { display: none; }
 
 /* Alerta: projeto antigo sem evidência de obra nem de operação */
@@ -611,3 +614,6 @@ body.is-waiting { cursor: progress; }
 .diag-fonte header p { margin: 0 0 8px; font-size: 13px; }
 .diag-fonte > p { margin: 8px 0 0; font-size: 14px; }
 .diag-fonte__acao { color: var(--ink); }
+.dv-registros { border-top: 1px solid var(--line); padding: 6px 0; font-size: 13px; }
+.dv-registros > summary { cursor: pointer; padding: 4px 0; }
+.dv-registros .table-scroll { max-height: 420px; overflow: auto; margin-top: 6px; }
