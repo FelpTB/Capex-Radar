@@ -263,6 +263,17 @@ function linhaGrupo(grupo) {
   </tr>`;
 }
 
+// Opções do filtro por grupo econômico: um item por grupo econômico (o grupo
+// sem grupo econômico é ele mesmo), em ordem alfabética.
+function opcoesGrupoEconomico(itens, { id = "grupo_economico_id", nome = "grupo_economico", idGrupo = "id", nomeGrupo = "nome" } = {}) {
+  const mapa = new Map();
+  for (const x of itens) {
+    const chave = x[id] || x[idGrupo];
+    if (chave && !mapa.has(chave)) mapa.set(chave, x[nome] || x[nomeGrupo]);
+  }
+  return [...mapa].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "pt-BR"));
+}
+
 function contagens(grupos) {
   const soma = (campo) => grupos.reduce((total, g) => total + g[campo], 0);
   return { total: soma("total"), revisar: soma("revisar"), nao_triadas: soma("nao_triadas"), processando: soma("processando") };
@@ -270,7 +281,7 @@ function contagens(grupos) {
 
 function paginaMonitoramento({ grupos, noticias, filtros, totalProjetos, notice, job = null }) {
   const c = contagens(grupos);
-  const grupoOpcoes = [["", "Todas as empresas"], ...grupos.map((g) => [g.id, g.nome])];
+  const grupoOpcoes = [["", "Todos os grupos"], ...opcoesGrupoEconomico(grupos)];
   const situacaoOpcoes = Object.entries(painel.SITUACOES);
   const listagem = noticias.length
     ? noticias.map(cardNoticia).join("")
@@ -303,7 +314,7 @@ function paginaMonitoramento({ grupos, noticias, filtros, totalProjetos, notice,
         <div><strong data-stat="projetos">${totalProjetos}</strong><span>Projetos na carteira</span></div>
       </section>
       <form class="source-filters js-filtros" method="get" action="/monitoramento">
-        <div><label>Empresa</label><select name="grupo">${selectOptions(grupoOpcoes, filtros.grupo || "")}</select></div>
+        <div><label>Grupo econômico</label><select name="grupo">${selectOptions(grupoOpcoes, filtros.grupo || "")}</select></div>
         <div><label>Situação</label><select name="situacao">${selectOptions(situacaoOpcoes, filtros.situacao)}</select></div>
         <div class="source-filters__actions"><noscript><button class="button button--small" type="submit">Filtrar</button></noscript></div>
         <p class="source-filters__count muted">${noticias.length} notícia(s) neste filtro${noticias.length >= 150 ? " (as 150 mais recentes)" : ""}.</p>
@@ -754,7 +765,7 @@ function filtrosCarteira(query = {}) {
 function filtrarCarteira(projetos, f) {
   const lista = projetos.filter((p) =>
     TIPOS_PROJETO[f.tipo || "todos"].teste(p)
-    && (!f.grupo || p.grupo_id === f.grupo)
+    && (!f.grupo || p.grupo_id === f.grupo || p.grupo_economico_id === f.grupo)
     && (!f.nicho || p.nicho === f.nicho)
     && (!f.uf || p.uf === f.uf)
     && (!f.estagio || p.estagio === f.estagio)
@@ -804,7 +815,7 @@ function cardProjeto(p) {
           ${alertaSemConfirmacao(p)}
           ${seloPreCadastro(p)}
         </div>
-        <div class="project-row__field"><span>Empresa</span><strong>${esc(p.grupo)}</strong></div>
+        <div class="project-row__field"><span>Empresa</span><strong>${esc(p.grupo)}</strong>${p.grupo_economico && p.grupo_economico !== p.grupo ? `<small class="project-row__grupo muted">Grupo ${esc(p.grupo_economico)}</small>` : ""}</div>
         <div class="project-row__field"><span>Local</span><strong>${esc(localProjeto(p))}</strong></div>
         <div class="project-row__field project-row__field--valor"><span>Valor</span><strong>${esc(money(p.valor_estimado_brl))}</strong></div>
         ${linhaDoTempoCard(p)}
@@ -818,9 +829,9 @@ function paginaCarteira({ projetos, filtros = filtrosCarteira(), notice = "" }) 
   const visiveis = filtrarCarteira([...projetos], filtros);
   const naCarteira = projetos.filter((p) => p.status !== "descartado").length;
   const unicos = (lista) => [...new Set(lista.filter(Boolean))];
-  const empresas = new Map(projetos.map((p) => [p.grupo_id, p.grupo]));
+  const empresas = opcoesGrupoEconomico(projetos, { idGrupo: "grupo_id", nomeGrupo: "grupo" });
   const opcoes = {
-    grupo: [["", "Todas"], ...[...empresas].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "pt-BR"))],
+    grupo: [["", "Todos"], ...empresas],
     nicho: [["", "Todos"], ...Object.entries(NICHOS)],
     uf: [["", "Todas"], ...unicos(projetos.map((p) => p.uf)).sort().map((uf) => [uf, uf])],
     estagio: [["", "Todos"], ...Object.entries(ESTAGIO_ROTULO)],
@@ -833,12 +844,12 @@ function paginaCarteira({ projetos, filtros = filtrosCarteira(), notice = "" }) 
   };
   const campo = (nome, rotulo) => `<div><label>${rotulo}</label><select name="${nome}">${selectOptions(opcoes[nome], filtros[nome] || "")}</select></div>`;
   const algumFiltro = ["grupo", "nicho", "uf", "estagio", "status", "valor", "ano", "processamento", "tipo"].some((k) => filtros[k]);
-  const preProjetos = projetos.filter(ehPreProjeto).length;
+  const preProjetos = visiveis.filter(ehPreProjeto).length;
   const somaValor = visiveis.reduce((t, p) => t + (p.valor_estimado_brl == null ? 0 : Number(p.valor_estimado_brl)), 0);
   const filtrosHtml = projetos.length ? `
       <form class="source-filters js-filtros" method="get" action="/monitoramento/carteira">
         ${campo("tipo", "Mostrar")}
-        ${campo("grupo", "Empresa")}
+        ${campo("grupo", "Grupo econômico")}
         ${campo("nicho", "Nicho")}
         ${campo("uf", "UF")}
         ${campo("estagio", "Estágio")}
@@ -1188,7 +1199,7 @@ function paginaEvidencias({ contagem, itens, marcos, grupos, fontes, filtros, to
       </section>
       ${abas("evidencias", totalProjetos)}
       <form class="source-filters" method="get" action="/monitoramento/evidencias">
-        ${campo("grupo", "Empresa")}
+        ${campo("grupo", "Grupo econômico")}
         ${campo("tipo", "Tipo")}
         ${campo("fonte", "Fonte")}
         <div><label>Busca</label><input name="q" value="${esc(filtros.q)}" placeholder="título, projeto, município, motivo"></div>

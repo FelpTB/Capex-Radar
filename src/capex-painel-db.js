@@ -54,6 +54,8 @@ async function emTransacao(trabalho, ator = ATOR) {
 async function resumoGrupos() {
   const { rows } = await pool.query(`
     select g.id, g.nome, g.nicho,
+           coalesce(g.grupo_economico_id, g.id) as grupo_economico_id,
+           coalesce((select ge.nome from capex_radar.grupos_economicos ge where ge.id = g.grupo_economico_id), g.nome) as grupo_economico,
            count(e.id)::int as total,
            count(e.id) filter (where e.triagem = 'pendente' and e.extracao is null)::int as nao_triadas,
            count(e.id) filter (where ${FILTRO_SITUACAO.revisar})::int as revisar,
@@ -100,7 +102,7 @@ async function listarNoticias({ grupoId = null, situacao = "revisar", limite = 1
           order by d.criado_em desc
           limit 1
        ) ag on true
-      where ($1::uuid is null or e.grupo_id = $1) and ${filtro}
+      where ($1::uuid is null or e.grupo_id = $1 or g.grupo_economico_id = $1) and ${filtro}
       order by e.data_original desc nulls last
       limit $2`,
     id ? [grupoId, limite, id] : [grupoId, limite],
@@ -531,7 +533,8 @@ async function evidenciasPorClasse({ grupo = "", tipo = "", fonte = "", q = "", 
        where ep.situacao = 'rejeitado'
     ), filtrada as (
       select * from base
-       where ($1 = '' or grupo_id::text = $1)
+       where ($1 = '' or grupo_id::text = $1
+              or grupo_id in (select id from capex_radar.grupos where grupo_economico_id::text = $1))
          and ($2 = '' or noticia = ($2 = 'noticia'))
          and ($3 = '' or fonte_codigo = $3)
          and ($4 = '' or lower(concat_ws(' ', titulo, registro::text, projeto, veiculo, municipio, motivo)) like '%' || lower($4) || '%')
@@ -553,7 +556,11 @@ async function evidenciasPorClasse({ grupo = "", tipo = "", fonte = "", q = "", 
     ? await pool.query("select id, linha_tempo->'marcos' as marcos from capex_radar.projetos where id = any($1::uuid[])", [ids])
     : { rows: [] };
   const { rows: grupos } = await pool.query(
-    `select distinct g.id, g.nome from capex_radar.grupos g join capex_radar.projetos p on p.grupo_id = g.id and p.status <> 'descartado' order by g.nome`,
+    `select distinct coalesce(ge.id, g.id) as id, coalesce(ge.nome, g.nome) as nome
+       from capex_radar.grupos g
+       join capex_radar.projetos p on p.grupo_id = g.id and p.status <> 'descartado'
+       left join capex_radar.grupos_economicos ge on ge.id = g.grupo_economico_id
+      order by 2`,
   );
   const { rows: codigos } = await pool.query(
     `select distinct e.fonte_codigo from capex_radar.evidencia_projeto ep join capex_radar.evidencias e on e.id = ep.evidencia_id
@@ -616,9 +623,12 @@ async function eficienciaFontes() {
 async function carteira({ incluirDescartados = false } = {}) {
   const { rows } = await pool.query(
     `select v.*, p.avaliacao, p.secundarias, p.linha_tempo, p.projeto_pai_id, p.relacao, p.perfil_etapa, p.origem,
-            pai.titulo as pai_titulo
+            pai.titulo as pai_titulo,
+            coalesce(ge.id, v.grupo_id) as grupo_economico_id, coalesce(ge.nome, v.grupo) as grupo_economico
        from capex_radar.vw_carteira v
        join capex_radar.projetos p on p.id = v.id
+       join capex_radar.grupos g on g.id = p.grupo_id
+       left join capex_radar.grupos_economicos ge on ge.id = g.grupo_economico_id
        left join capex_radar.projetos pai on pai.id = p.projeto_pai_id
       where $1 or v.status <> 'descartado'
       order by coalesce(v.ultima_evidencia_em, v.criado_em) desc`,

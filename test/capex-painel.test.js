@@ -236,3 +236,23 @@ test("semConfirmacao: projeto antigo antes da obra e sem marco de obra ou opera�
   assert.equal(semConfirmacao({ ...base, linha_tempo: { marcos: [{ tipo: "operacao", data: "2021-07" }] } }, hoje), null);
   assert.equal(semConfirmacao({ ...base, status: "descartado" }, hoje), null);
 });
+
+test("filtro da carteira agrupa pelo grupo econômico", () => {
+  const base = { status: "ativo", criado_em: "2026-11-23", origem: "funil" };
+  const projetos = [
+    { ...base, id: "a", titulo: "A", grupo_id: "g1", grupo: "Csn Mineracao", grupo_economico_id: "e1", grupo_economico: "CSN" },
+    { ...base, id: "b", titulo: "B", grupo_id: "g2", grupo: "Csn Cimentos Brasil", grupo_economico_id: "e1", grupo_economico: "CSN" },
+    { ...base, id: "c", titulo: "C", grupo_id: "g3", grupo: "Bracell", grupo_economico_id: "g3", grupo_economico: "Bracell" },
+  ];
+  const ids = (q) => filtrarCarteira([...projetos], filtrosCarteira(q)).map((p) => p.id).sort();
+  assert.deepEqual(ids({ grupo: "e1" }), ["a", "b", "c"]); // id que não é UUID é ignorado pelo filtro
+  const uuid = "2b1c3d4e-0000-4000-8000-0000000000e1";
+  const comUuid = projetos.map((p) => (p.grupo_economico_id === "e1" ? { ...p, grupo_economico_id: uuid } : p));
+  assert.deepEqual(filtrarCarteira(comUuid, filtrosCarteira({ grupo: uuid })).map((p) => p.id).sort(), ["a", "b"]);
+  const html = paginaCarteira({ projetos: comUuid });
+  assert.match(html, /<label>Grupo econômico<\/label>/);
+  assert.equal((html.match(/>CSN<\/option>/g) || []).length, 1);
+  assert.doesNotMatch(html, /<option value="g1"/);
+  assert.match(html, /Grupo CSN<\/small>/);
+  assert.doesNotMatch(html, /Grupo Bracell<\/small>/);
+});
