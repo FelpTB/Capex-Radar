@@ -186,7 +186,10 @@ async function gravarPerfil(db, projetoId, perfil, etapa) {
             objeto = coalesce(objeto, $4),
             uf = coalesce(uf, $5),
             municipio = coalesce(municipio, $6),
-            valor_estimado_brl = coalesce(valor_estimado_brl, $7)
+            -- Subprojeto não herda o valor do pacote: valor igual ao do projeto pai fica vazio.
+            valor_estimado_brl = coalesce(valor_estimado_brl, case
+              when $7::numeric is not distinct from (select pai.valor_estimado_brl from capex_radar.projetos pai where pai.id = projetos.projeto_pai_id)
+              then null else $7::numeric end)
       where id = $1`,
     [
       projetoId, JSON.stringify(perfil), etapa,

@@ -353,6 +353,13 @@ async function criarProjetoDaNoticia(evidenciaId, dados, { ator = ATOR, origem =
       [evidenciaId],
     );
     if (!noticia?.grupo_id) throw new Error("Notícia sem empresa: não dá para criar o projeto.");
+    // Subprojeto não herda o valor do pacote: a notícia do subprojeto costuma
+    // citar o total do pai, e o valor seria somado duas vezes na carteira.
+    let valor = dados.valor_estimado_brl ?? null;
+    if (valor != null && dados.projeto_pai_id) {
+      const { rows: [pai] } = await client.query("select valor_estimado_brl from capex_radar.projetos where id = $1", [dados.projeto_pai_id]);
+      if (pai?.valor_estimado_brl != null && Number(pai.valor_estimado_brl) === Number(valor)) valor = null;
+    }
     const { rows: [projeto] } = await client.query(
       `insert into capex_radar.projetos
          (titulo, grupo_id, matriz_cnpj, filial_cnpj, uf, municipio, objeto,
@@ -362,7 +369,7 @@ async function criarProjetoDaNoticia(evidenciaId, dados, { ator = ATOR, origem =
        returning id, titulo`,
       [dados.titulo, noticia.grupo_id, dados.matriz_cnpj, dados.filial_cnpj || null,
         dados.uf || null, dados.municipio || null, dados.objeto || null,
-        dados.valor_estimado_brl ?? null, dados.valor_estimado_brl ? "noticia" : null,
+        valor, valor ? "noticia" : null,
         dados.estagio, dados.data_anuncio || null, evidenciaId, status,
         dados.projeto_pai_id || null, dados.projeto_pai_id ? dados.relacao || null : null],
     );
