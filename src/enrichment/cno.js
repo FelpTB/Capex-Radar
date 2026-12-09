@@ -190,6 +190,10 @@ const AMOSTRA_MAX = 60;
 const ENCOMENDA_MAX = 10;
 const ENCOMENDA_AREA = 5000;
 const ENCOMENDA_DIAS = 540;
+// Projeto já em operação: o "anúncio" costuma ser a notícia da inauguração e a
+// obra começou anos antes (estudo das obras sem CNO, 09/12/2026).
+const ENCOMENDA_DIAS_OPERACAO = 1460;
+const MESES_ANTES_OPERACAO = 48;
 
 function chaveCidade(uf, municipio) {
   return `${String(uf || "").trim().toUpperCase()}|${fold(municipio || "").replace(/[^a-z0-9]/g, "")}`;
@@ -274,7 +278,9 @@ function classifyRowAmplo(cells, columns, { porRaiz, porCidade, porVinculo = new
     // Sob encomenda: obra grande de pessoa jurídica perto da data do anúncio.
     if (!project.anuncio || ni === "00000000000000" || area < ENCOMENDA_AREA || !row.inicio) continue;
     const dias = Math.abs(new Date(row.inicio) - new Date(project.anuncio)) / 86_400_000;
-    if (!(dias <= ENCOMENDA_DIAS)) continue;
+    const antes = row.inicio < project.anuncio;
+    const limite = project.status === "operacao" && antes ? ENCOMENDA_DIAS_OPERACAO : ENCOMENDA_DIAS;
+    if (!(dias <= limite)) continue;
     guardar(hit.encomenda, { ...row, rank: -dias, origem_cno: "sob_encomenda" }, ENCOMENDA_MAX);
   }
 }
@@ -588,7 +594,7 @@ function matchCno(projects, csvPath = CSV) {
     .filter((project) => project.cnpj.length === 14);
   const byId = new Map(ready.map((project) => {
     const hit = emptyHit();
-    hit.desde = periodStart(project.status_em);
+    hit.desde = project.status === "operacao" ? periodStart(project.status_em, MESES_ANTES_OPERACAO) : periodStart(project.status_em);
     hit.statusEm = asIsoDate(project.status_em);
     return [project.id, hit];
   }));

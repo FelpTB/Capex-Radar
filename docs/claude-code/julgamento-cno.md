@@ -8,7 +8,7 @@ Cada arquivo `<empresa>.json` da pasta tem:
   - `raiz`: no CNPJ da matriz do projeto;
   - `raiz_grupo`: no CNPJ de outra empresa do mesmo grupo (ex.: Seara na JBS);
   - `marca`: no município do projeto, com a marca da empresa no nome da obra ou do responsável (construtora, subsidiária);
-  - `vinculo`: em nome de outra pessoa (em geral a construtora), mas com o CNPJ de uma empresa do grupo como vínculo da obra (veja `vinculos`). É obra contratada pelo grupo: no município e no período do projeto, pese como a obra da própria empresa; obra pequena de manutenção na mesma planta é outra obra;
+  - `vinculo`: em nome de outra pessoa (em geral a construtora), mas com o CNPJ de uma empresa do grupo como vínculo da obra (veja `vinculos`). É obra contratada pelo grupo: no município e no período do projeto, pese como a obra da própria empresa; obra pequena de manutenção na mesma planta é outra obra. A construtora presta serviço ao grupo e **não faz parte dele**: a matrícula prova a obra do projeto, mas outras obras da construtora não são do grupo, e o CNPJ dela nunca entra no cadastro do grupo;
   - `sob_encomenda`: no município do projeto, obra grande de outra empresa iniciada perto do anúncio, sem a marca. Típico de galpão logístico e data center construídos por incorporadora (build-to-suit, "BTS", "centro logístico", "condomínio logístico").
 
 Para CADA registro, decida a que projeto(s) da empresa ele pode pertencer e dê a probabilidade (0 a 100) pela escala do especialista. Pontos de atenção:
@@ -18,6 +18,11 @@ Para CADA registro, decida a que projeto(s) da empresa ele pode pertencer e dê 
 - Porte: os projetos trazem `area_construida_m2` e `area_terreno_m2` quando a notícia dá a área. A obra não precisa ter a mesma área, mas tem de ser do mesmo porte (de cerca de um terço ao dobro). Obra com mais de 3 vezes a maior área da notícia é terreno de condomínio, loteamento ou complexo: no máximo 45 (improvável), ou 59 se o nome cita a empresa. O Radar aplica esse teto ao gravar, e o motivo ganha a explicação do porte.
 - `marca` e `raiz_grupo`: confirme que a obra é do porte e do tipo do projeto; obra pequena ou antiga da mesma unidade é outra obra.
 - Homônimos (ex.: "Auto Posto Bracell", "Eldorado" como nome de bairro/município) são muito improváveis.
+- Unidade de medida: `unidade_medida` km é obra linear (ramal ferroviário de 56,5 km não é "56,5 m²"); m³ é movimentação de terra. A área total da matrícula inclui estacionamento, pátio e demolição: uma loja com 3 mil m² de vendas pode ter 16 mil m² de obra.
+- "Ampliação" ou "acréscimo" não é sinal contra quando o projeto é ampliação; matrícula guarda-chuva antiga e ativa da própria planta pode receber as adequações.
+- Projeto já em operação com "anúncio" que é a notícia da inauguração ou de um balanço: a obra pode ter começado anos antes. Vale a data real da obra, não a da notícia.
+- Endereço: o registro traz `endereco` (logradouro, número, bairro, CEP). Endereço igual ao da planta ou do galpão noticiado é sinal forte, inclusive para galpão de terceiro (SPE, condomínio logístico) sem a marca no nome.
+- Probabilidade entre 55 e 59 por dúvida de detalhe (bairro, área) com nome, município e data batendo: prefira decidir para um lado — ou é a obra (60+), ou é possibilidade clara (até 55) com o motivo do que falta.
 
 ## Saída
 Escreva na mesma pasta `<empresa>.atribuicoes.json` (um por arquivo, mesmo que vazio: `[]`), só com os registros que têm probabilidade 30 ou mais para algum projeto:

@@ -618,6 +618,8 @@ const PROCESSAMENTO = {
   pendente: { rotulo: "Ainda não processados", teste: (p) => !(p.secundarias && p.linha_tempo) },
   sem_confirmacao: { rotulo: "Sem confirmação de execução", teste: (p) => semConfirmacao(p) != null },
   sem_cno: { rotulo: "Obra sem CNO", teste: (p) => obraSemCno(p) },
+  sem_cno_inesperado: { rotulo: "Obra sem CNO (ausência a investigar)", teste: (p) => obraSemCno(p) && !motivoSemCnoEsperado(p) },
+  sem_cno_esperado: { rotulo: "Obra sem CNO (ausência esperada)", teste: (p) => obraSemCno(p) && Boolean(motivoSemCnoEsperado(p)) },
 };
 
 // Linha do tempo montada com pelo menos um marco.
@@ -704,9 +706,28 @@ function obraSemCno(p) {
     && ESTAGIOS_COM_OBRA.has(p.estagio) && p.tem_cno === false);
 }
 
+// Ausência de CNO esperada: investimento sem obra civil nova (linha de
+// produção, retrofit, adequação de planta, novo ciclo de modelos), lavra
+// subterrânea, ou obra que começou depois da base do CNO. Vem da revisão do
+// projeto (avaliacao.sem_cno_esperado) ou, sem ela, do objeto do projeto.
+const SEM_OBRA_CIVIL = /\b(novas? linhas?|linhas? de (produ|envase|montagem|lavadoras)|adequa[cç][aã]o d|retrofit|moderniza[cç][aã]o|novo ciclo|mina subterr[aâ]nea)/i;
+
+function motivoSemCnoEsperado(p) {
+  const manual = p?.avaliacao?.sem_cno_esperado;
+  if (manual?.motivo) return manual.motivo;
+  const texto = `${p?.titulo || ""} ${p?.objeto || ""}`;
+  if (/mina subterr[aâ]nea/i.test(texto)) return "Lavra subterrânea: a mina não gera matrícula de obra civil; no CNO aparecem só obras acessórias.";
+  if (SEM_OBRA_CIVIL.test(texto)) return "Investimento em linha, equipamento ou adequação dentro de planta existente: em geral não gera matrícula de obra civil.";
+  return null;
+}
+
 function alertaSemCno(p) {
   if (!obraSemCno(p)) return "";
-  return `<p class="alerta-execucao">${badge("obra sem CNO", "warning")}${ajuda("A linha do tempo diz que a obra está em andamento ou concluída, mas nenhuma matrícula do Cadastro Nacional de Obras foi ligada ao projeto. A obra pode estar em nome de outra empresa (construtora, dono do imóvel, outra empresa do grupo) ou o estágio pode ter vindo só da notícia: confira antes de confiar no estágio.")}</p>`;
+  const esperado = motivoSemCnoEsperado(p);
+  if (esperado) {
+    return `<p class="alerta-execucao">${badge("obra sem CNO", "neutral")} ${badge("ausência esperada", "info")}${ajuda(`Nenhuma matrícula do Cadastro Nacional de Obras foi ligada ao projeto, e isso é esperado: ${esperado}`)} <span class="muted">${esc(esperado)}</span></p>`;
+  }
+  return `<p class="alerta-execucao">${badge("obra sem CNO", "warning")}${ajuda("A linha do tempo diz que a obra está em andamento ou concluída, mas nenhuma matrícula do Cadastro Nacional de Obras foi ligada ao projeto. A obra pode estar em nome de terceiros (construtora a serviço do grupo, dono do imóvel ou condomínio logístico, joint venture) ou o estágio pode ter vindo só da notícia: confira antes de confiar no estágio.")}</p>`;
 }
 
 function alertaSemConfirmacao(p) {

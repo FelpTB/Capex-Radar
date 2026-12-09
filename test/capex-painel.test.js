@@ -268,3 +268,18 @@ test("alerta e filtro de obra sem CNO", () => {
   assert.match(paginaCarteira({ projetos: [semCno] }), /obra sem CNO/);
   assert.doesNotMatch(paginaCarteira({ projetos: [comCno, anuncio] }), /obra sem CNO/);
 });
+
+test("obra sem CNO com ausência esperada continua com alerta, marcado como esperado", () => {
+  const base = { grupo_id: "g", grupo: "X", status: "ativo", origem: "funil", criado_em: "2026-11-23", estagio: "operacao", tem_cno: false };
+  const linha = { ...base, id: "a", titulo: "Renault — nova linha do SUV médio no Complexo Ayrton Senna" };
+  const manual = { ...base, id: "b", titulo: "Bracell — porto fluvial", avaliacao: { sem_cno_esperado: { motivo: "Obra iniciada depois da base do CNO de nov/2026." } } };
+  const investigar = { ...base, id: "c", titulo: "Mercado Livre — centro de distribuição em Guaíba" };
+  const html = paginaCarteira({ projetos: [linha, manual, investigar] });
+  assert.equal((html.match(/obra sem CNO/g) || []).length >= 3, true);
+  assert.equal((html.match(/ausência esperada<\/span>/g) || []).length, 2);
+  assert.match(html, /Obra iniciada depois da base do CNO de nov\/2026\./);
+  const ids = (q) => filtrarCarteira([linha, manual, investigar], filtrosCarteira(q)).map((p) => p.id).sort();
+  assert.deepEqual(ids({ processamento: "sem_cno" }), ["a", "b", "c"]);
+  assert.deepEqual(ids({ processamento: "sem_cno_esperado" }), ["a", "b"]);
+  assert.deepEqual(ids({ processamento: "sem_cno_inesperado" }), ["c"]);
+});
