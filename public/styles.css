@@ -617,3 +617,9 @@ body.is-waiting { cursor: progress; }
 .dv-registros { border-top: 1px solid var(--line); padding: 6px 0; font-size: 13px; }
 .dv-registros > summary { cursor: pointer; padding: 4px 0; }
 .dv-registros .table-scroll { max-height: 420px; overflow: auto; margin-top: 6px; }
+.dv-bar__link { color: inherit; text-decoration: underline; text-decoration-color: var(--line, #ccc); text-underline-offset: 3px; }
+.dv-bar__link:hover, .dv-bar__link:focus-visible { text-decoration-color: currentColor; }
+.dv-registros { scroll-margin-top: 72px; }
+.dv-registros.is-destaque > summary { animation: dv-destaque 1.6s ease-out; border-radius: 4px; }
+@keyframes dv-destaque { from { background: rgba(46, 125, 50, .22); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .dv-registros.is-destaque > summary { animation: none; outline: 2px solid currentColor; } }

@@ -85,8 +85,11 @@ async function registrosLigados() {
   return porFonte;
 }
 
+// Âncora da lista de registros de uma fonte (o nome da fonte no gráfico leva até ela).
+const ancoraRegistros = (codigo) => `registros-${String(codigo || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
 // Lista que abre em cada fonte secundária: os registros certeiros e prováveis.
-function listaRegistros(nome, registros = []) {
+function listaRegistros(nome, registros = [], codigo = nome) {
   if (!registros.length) return "";
   const linhas = registros.map((r) => `<tr>
       <td>${esc(r.data || "—")}</td>
@@ -95,7 +98,7 @@ function listaRegistros(nome, registros = []) {
       <td><strong>${r.probabilidade != null ? `${r.probabilidade}%` : "—"}</strong> <span class="muted">${r.classe === "certeira" ? "certeira" : "provável"}</span></td>
       <td>${esc(r.motivo || "")}</td>
     </tr>`).join("");
-  return `<details class="dv-registros">
+  return `<details class="dv-registros" id="${esc(ancoraRegistros(codigo))}">
       <summary>${esc(nomeCurto(nome))}: ${fmt(registros.length)} registro(s) certeiro(s) e provável(is)</summary>
       <div class="table-scroll"><table class="table-compact">
         <thead><tr><th>Data</th><th>Projeto</th><th>Registro</th><th>Probabilidade</th><th>Motivo</th></tr></thead>
@@ -291,13 +294,17 @@ const DESTINOS = [
   ["sem", "dv-fill--sem", "Sem julgamento"],
 ];
 
-function barrasSecundarias(fontes) {
+function barrasSecundarias(fontes, ligados = {}) {
   return `<div class="dv-stack-list">${fontes.map((f) => {
     const partes = { linha: f.certeira + f.provavel, possibilidade: f.incerta + f.improvavel, descarte: f.muito_improvavel, sem: f.nao_avaliada };
     const avaliados = f.total - f.nao_avaliada;
     const nome = f.nome || f.fonte_codigo;
+    // Com registros certeiros ou prováveis, o nome leva à lista deles (abre o dropdown).
+    const rotulo = (ligados[f.fonte_codigo] || []).length
+      ? `<a class="dv-bar__rotulo dv-bar__link" href="#${esc(ancoraRegistros(f.fonte_codigo))}" title="${esc(nome)} (${esc(f.fonte_codigo)}): ver os registros certeiros e prováveis">${esc(nomeCurto(nome))}</a>`
+      : `<span class="dv-bar__rotulo" title="${esc(nome)} (${esc(f.fonte_codigo)})">${esc(nomeCurto(nome))}</span>`;
     return `<div class="dv-stack-row">
-      <span class="dv-bar__rotulo" title="${esc(nome)} (${esc(f.fonte_codigo)})">${esc(nomeCurto(nome))}</span>
+      ${rotulo}
       <span class="dv-stack">${DESTINOS.filter(([k]) => partes[k]).map(([k, classe, texto]) => `<span class="dv-stack__seg ${classe}" style="flex:${partes[k]}" tabindex="0" data-tip="${esc(`${nome} · ${texto}: ${fmt(partes[k])} de ${fmt(f.total)} (${pct(partes[k], f.total)})`)}"></span>`).join("")}</span>
       <span class="dv-bar__numero"><strong>${pct(partes.linha, avaliados)}</strong> <span class="muted">de ${fmt(f.total)}</span></span>
     </div>`;
@@ -404,10 +411,10 @@ function paginaAproveitamento({ funil = {}, veiculos = [], secundarias = [], mes
           <h2>Fontes secundárias por destino</h2>
           <p class="muted">Cada barra é o total de registros da fonte, dividido pelo destino da classe. À direita, o aproveitamento: certeira e provável sobre os avaliados.</p>
           ${legenda(DESTINOS.map(([, classe, texto]) => [classe, texto]))}
-          ${secOrdenadas.length ? barrasSecundarias(secOrdenadas) : '<p class="muted">Nenhum registro analisado ainda.</p>'}
+          ${secOrdenadas.length ? barrasSecundarias(secOrdenadas, ligados) : '<p class="muted">Nenhum registro analisado ainda.</p>'}
           ${secOrdenadas.some((f) => (ligados[f.fonte_codigo] || []).length) ? `<h3 class="dv-mini-title">Registros certeiros e prováveis por fonte</h3>
           <p class="muted">Abra uma fonte para ver os registros que entraram na linha do tempo, com o projeto, a data, a probabilidade e o motivo.</p>
-          ${secOrdenadas.map((f) => listaRegistros(f.nome || f.fonte_codigo, ligados[f.fonte_codigo])).join("")}` : ""}
+          ${secOrdenadas.map((f) => listaRegistros(f.nome || f.fonte_codigo, ligados[f.fonte_codigo], f.fonte_codigo)).join("")}` : ""}
         </section>
       </div>
 

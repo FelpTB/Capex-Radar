@@ -45,3 +45,28 @@
   document.addEventListener("focusout", (event) => esconder(event.target.closest?.("[data-tip]")));
   window.addEventListener("scroll", () => { dica.hidden = true; }, { passive: true });
 })();
+
+// Link para um <details> da página (ex.: o nome da fonte no gráfico de
+// fontes secundárias): abre o dropdown, rola até ele e o destaca.
+(() => {
+  function abrir(id, { rolar = true } = {}) {
+    const alvo = id && document.getElementById(id);
+    if (!alvo || alvo.tagName !== "DETAILS") return false;
+    alvo.open = true;
+    if (rolar) alvo.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    alvo.classList.remove("is-destaque");
+    void alvo.offsetWidth;
+    alvo.classList.add("is-destaque");
+    alvo.querySelector("summary")?.focus({ preventScroll: true });
+    return true;
+  }
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.('a[href^="#"]');
+    if (!link) return;
+    const id = decodeURIComponent(link.getAttribute("href").slice(1));
+    if (!abrir(id)) return;
+    event.preventDefault();
+    history.replaceState(null, "", `#${id}`);
+  });
+  if (location.hash) abrir(decodeURIComponent(location.hash.slice(1)));
+})();
