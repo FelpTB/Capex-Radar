@@ -692,10 +692,14 @@ function janelaDoProjeto(projeto) {
 function foraDaCronologia(projeto, evidencias) {
   const { anuncio, conclusao } = janelaDoProjeto(projeto);
   if (!anuncio && !conclusao) return [];
+  // Evidência citada num marco da linha do tempo já foi julgada como do
+  // projeto: fica, mesmo antes do "anúncio" (notícia de inauguração ou de
+  // balanço com a obra do CNO aberta anos antes — estudo de 09/12/2026).
+  const nosMarcos = new Set((projeto.linha_tempo?.marcos || []).flatMap((m) => (Array.isArray(m.evidencias) ? m.evidencias : [])).map(String));
   const fora = [];
   for (const e of evidencias) {
     const d = dia(e.data_original);
-    if (!d) continue;
+    if (!d || nosMarcos.has(String(e.id))) continue;
     const registro = e.fonte_codigo && e.fonte_codigo !== "gnews_rss";
     const antes = anuncio ? somarDias(anuncio, -(registro ? FOLGA_REGISTRO_ANTES_DIAS : FOLGA_ANTES_DIAS)) : null;
     const depois = conclusao && (!anuncio || conclusao >= anuncio)

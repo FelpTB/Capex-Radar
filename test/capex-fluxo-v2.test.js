@@ -140,3 +140,18 @@ test("coleta focada: janela por projeto, CNPJ da filial e órgão sem obra", () 
   assert.equal(orgaoSemObra({ orgao: "Prefeitura de Vinhedo" }), false);
   assert.equal(orgaoSemObra({}), false, "sem órgão informado, não corta");
 });
+
+test("cronologia não tira evidência citada num marco da linha do tempo", () => {
+  const { foraDaCronologia } = require("../src/capex-fontes-secundarias");
+  const projeto = { data_anuncio: "2023-07-12", linha_tempo: { marcos: [
+    { data: "2021-06-08", tipo: "obra", evidencias: ["cno-1"] },
+    { data: "2023-07-12", tipo: "anuncio", evidencias: ["n-1"] },
+  ] } };
+  const evidencias = [
+    { id: "cno-1", data_original: "2021-06-08", fonte_codigo: "SEC-CNO" },
+    { id: "velho", data_original: "2019-01-01", fonte_codigo: "SEC-CNO" },
+    { id: "n-1", data_original: "2023-07-12", fonte_codigo: "gnews_rss" },
+  ];
+  const ids = foraDaCronologia(projeto, evidencias).map((f) => f.id);
+  assert.deepEqual(ids, ["velho"]);
+});
